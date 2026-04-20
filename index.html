@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>プレミアム3D看板プリント 自動見積システム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        gold: {
+                            400: '#FBBF24',
+                            500: '#F59E0B',
+                            600: '#D97706',
+                        },
+                        dark: {
+                            900: '#0F172A',
+                            800: '#1E293B',
+                            700: '#334155',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif; }
+        #viewer-container { background-color: #1a1a1a; border-radius: 0.5rem; overflow: hidden; position: relative; box-shadow: inset 0 0 20px rgba(0,0,0,0.5); }
+        .loading-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 50; font-weight: bold; display: none; color: white; }
+        
+        #drop-zone {
+            position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(30,41,59,0.7); border: 2px dashed #475569; margin: 10px; border-radius: 8px;
+            color: #94A3B8; font-weight: bold; cursor: pointer; z-index: 20; transition: all 0.2s;
+        }
+        #drop-zone:hover, #drop-zone.dragover { background: rgba(30,41,59,0.9); border-color: #FBBF24; color: #FBBF24; }
+        
+        .quote-table th { background-color: #1E293B; color: #CBD5E1; font-weight: 600; text-align: left; padding: 0.75rem 1rem; font-size: 0.875rem; white-space: nowrap; border-bottom: 1px solid #334155; }
+        .quote-table td { border-bottom: 1px solid #334155; padding: 0.75rem 1rem; vertical-align: middle; }
+        .quote-table tr:hover { background-color: #1e293b77; }
+        .thumb-img { width: 64px; height: 64px; object-fit: contain; background-color: #1a1a1a; border: 1px solid #334155; border-radius: 4px; }
+
+        input[type="number"], input[type="text"], input[type="tel"], input[type="email"], select, textarea, input[type="date"] {
+            background-color: #1E293B; color: white; border: 1px solid #475569; border-radius: 0.375rem; padding: 0.5rem;
+        }
+        input:focus, select:focus, textarea:focus { outline: none; border-color: #FBBF24; box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.2); }
+
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white !important; color: black !important; padding: 0 !important; }
+            .dark\/bg-dark-900 { background: white !important; }
+        }
+        ._formrun_gotcha { position: absolute!important; height: 1px; width: 1px; overflow: hidden; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1E293B; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #FBBF24; }
+    </style>
+    
+    <script type="importmap">
+        { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+    </script>
+</head>
+<body class="bg-dark-900 text-slate-200 min-h-screen p-2 md:p-8">
+
+    <div class="max-w-7xl mx-auto bg-dark-800 shadow-2xl rounded-xl overflow-hidden relative border border-slate-700">
+        
+        <div class="bg-gradient-to-r from-slate-900 to-slate-800 border-b border-gold-500 text-white p-4 md:p-6 flex flex-col md:flex-row justify-between items-start md:items-center no-print gap-4">
+            <div>
+                <h1 class="text-2xl font-bold flex items-center gap-3 text-gold-400">
+                    <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                    3D看板プリント 自動見積システム
+                </h1>
+                <p class="text-xs md:text-sm opacity-80 mt-1 pl-11 text-slate-300">お店のロゴ画像から、迫力ある立体看板データの生成・見積もりが可能です。</p>
+            </div>
+            <div class="text-right w-full md:w-auto">
+                <p class="text-xs md:text-sm text-gold-400 uppercase tracking-widest font-bold">概算御見積合計 (税抜)</p>
+                <p class="text-3xl md:text-5xl font-extrabold text-white tracking-tight" id="header-grand-total">0 <span class="text-xl md:text-2xl font-normal text-slate-400">円</span></p>
+            </div>
+        </div>
+
+        <div id="top-section" class="grid grid-cols-1 lg:grid-cols-12 gap-0 relative">
+            <div class="lg:col-span-8 p-4 md:p-6 border-b lg:border-b-0 lg:border-r border-slate-700 order-2 lg:order-1 relative">
+                <div class="flex justify-between items-end mb-4">
+                    <h2 class="font-bold text-slate-200 text-sm md:text-base flex items-center gap-2">
+                        <svg class="w-5 h-5 text-gold-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                        3Dプレビュー <span id="preview-filename" class="text-xs md:text-sm font-normal text-slate-400 ml-2 block md:inline"></span>
+                    </h2>
+                </div>
+                <!-- 3D Viewer -->
+                <div id="viewer-container" class="h-64 md:h-96 lg:h-[550px] relative rounded-lg border border-slate-700">
+                    <div id="loading-overlay" class="loading-overlay flex-col gap-3">
+                        <svg class="animate-spin h-8 w-8 text-gold-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                        立体データ生成中...
+                    </div>
+                    <canvas id="three-canvas" class="w-full h-full block rounded-lg"></canvas>
+                    <div id="drop-zone" class="rounded-lg">
+                        <svg class="w-12 h-12 mb-3 text-gold-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        <span class="text-sm md:text-lg font-bold text-slate-200">ロゴ画像をドロップして3D化</span>
+                        <span class="text-xs text-slate-400 mt-2">対応形式: JPG, PNG (2色などのくっきりした画像推奨)</span>
+                        <input type="file" id="drop-input" accept="image/png, image/jpeg" class="hidden">
+                    </div>
+                </div>
+
+                <!-- Parameters Controls overlays -->
+                <div id="params-panel" class="absolute bottom-6 left-6 right-6 bg-dark-900/90 backdrop-blur-md p-4 rounded-xl shadow-2xl border border-slate-700 hidden flex-col md:flex-row gap-4 items-end">
+                    <div class="flex-1">
+                        <label class="block text-xs font-bold text-slate-400 mb-1">長手方向サイズ (長辺 mm)</label>
+                        <input type="number" id="param-length" value="500" min="50" max="2000" class="w-full text-lg font-bold text-center">
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-xs font-bold text-slate-400 mb-1">ベース（土台）厚み (mm)</label>
+                        <input type="number" id="param-base-depth" value="5" min="1" max="50" class="w-full text-lg font-bold text-center">
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-xs font-bold text-slate-400 mb-1">突起/ロゴ厚み (mm)</label>
+                        <input type="number" id="param-extrude-depth" value="10" min="1" max="50" class="w-full text-lg font-bold text-center">
+                    </div>
+                    <div>
+                        <button onclick="regenerate3DModel()" class="bg-gold-500 hover:bg-gold-400 text-dark-900 font-bold py-2 px-6 rounded shadow whitespace-nowrap h-[42px]">
+                            適用して再計算
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="lg:col-span-4 p-4 md:p-6 bg-dark-800 flex flex-col order-1 lg:order-2">
+                <div class="mb-4 bg-dark-700 p-4 rounded-xl shadow-inner border border-slate-600 no-print">
+                    <label class="block mb-2 font-bold text-slate-200 text-sm">ファイルの追加 (画像)</label>
+                    <input type="file" id="file-input" accept="image/png, image/jpeg" class="block w-full text-sm text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-bold file:bg-dark-900 file:text-gold-400 hover:file:bg-black cursor-pointer"/>
+                </div>
+
+                <div class="mb-4 md:mb-6 bg-dark-700 p-4 rounded-xl shadow-inner border border-gold-600/30 no-print relative overflow-hidden">
+                    <div class="absolute top-0 right-0 bg-gold-600 text-xs px-2 py-0.5 text-white rounded-bl font-bold">NEW</div>
+                    <label class="block mb-2 font-bold text-gold-400 text-sm">画像がない場合：文字から作成</label>
+                    <input type="text" id="text-app-input" placeholder="看板にする文字を入力" class="w-full mb-3 text-sm bg-dark-900 border-slate-600 focus:border-gold-500">
+                    <div class="flex gap-2 mb-3">
+                        <select id="text-app-font" class="flex-1 text-sm bg-dark-900 border-slate-600 focus:border-gold-500">
+                            <option value="sans-serif">ゴシック体</option>
+                            <option value="serif">明朝体</option>
+                            <option value="impact, sans-serif">極太ゴシック</option>
+                        </select>
+                        <select id="text-app-color" class="w-24 text-sm bg-dark-900 border-slate-600 focus:border-gold-500">
+                            <option value="black">黒字抽出</option>
+                            <option value="white">白字抽出</option>
+                        </select>
+                    </div>
+                    <button onclick="generateTextApp()" class="w-full bg-slate-700 border border-slate-500 hover:bg-slate-600 hover:border-gold-500 text-white font-bold py-2 rounded transition text-sm shadow">
+                        文字から3D生成
+                    </button>
+                </div>
+
+                <div id="selected-item-details" class="hidden flex-1 flex flex-col">
+                    <h3 class="font-bold text-gold-400 border-b border-slate-600 pb-2 mb-4 text-sm md:text-base flex justify-between items-center">
+                        見積り計算結果
+                        <span class="text-xs bg-slate-700 text-slate-300 px-2 py-0.5 rounded">中空 3mm想定</span>
+                    </h3>
+                    
+                    <div class="bg-dark-900 rounded-lg border border-slate-700 p-4 text-sm mb-4 font-mono shadow-inner">
+                        <div class="flex justify-between py-2 border-b border-slate-800 text-slate-300"><span>外形サイズ</span><span id="detail-size" class="text-white">-</span></div>
+                        <div class="flex justify-between py-2 border-b border-slate-800 text-slate-300"><span>想定体積 (中空)</span><span id="detail-volume" class="text-white">-</span></div>
+                        <div class="flex justify-between py-2 border-b border-slate-800 text-slate-300"><span>推定量</span><span id="detail-weight" class="text-white">-</span></div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-dark-900 to-dark-800 rounded-lg border border-gold-600/30 p-4 text-sm font-bold shadow-lg">
+                        <p class="text-xs text-gold-500 mb-2 font-sans text-center">内訳詳細</p>
+                        <div class="flex justify-between py-1.5 text-slate-300 border-b border-dashed border-slate-700"><span>材料費</span><span id="breakdown-material">0 円</span></div>
+                        <div class="flex justify-between py-1.5 text-slate-300 border-b border-dashed border-slate-700"><span>技術料</span><span id="breakdown-labor">0 円</span></div>
+                        <div class="flex justify-between py-1.5 text-slate-300 border-b border-dashed border-slate-700"><span>マシンチャージ</span><span id="breakdown-machine">0 円</span></div>
+                        <div class="mt-3 pt-2 text-gold-400 flex justify-between text-lg border-t border-slate-700"><span>参考単価</span><span id="breakdown-total">0 円</span></div>
+                    </div>
+                    
+                    <div class="mt-auto pt-6 text-xs text-slate-500 text-center leading-relaxed">
+                        ※上記は内部中空(厚み3mm程度)で造形した場合の概算見積もりです。<br>強度面での調整等で正式見積もりは変動します。
+                    </div>
+                </div>
+                <div id="empty-state-msg" class="flex-1 flex flex-col items-center justify-center text-slate-500 text-sm py-8 text-center px-4">
+                    <svg class="w-16 h-16 mb-4 text-slate-600 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+                    画像をアップロードすると、3D形状が生成され自動で見積もり金額が計算されます
+                </div>
+            </div>
+        </div>
+
+        <div id="bottom-section" class="border-t border-slate-700 p-4 md:p-6 bg-dark-900">
+            <div class="flex justify-between items-end mb-4 gap-2">
+                <h3 class="text-lg font-bold text-gold-400">見積もり明細リスト</h3>
+            </div>
+            <div class="overflow-x-auto rounded-lg border border-slate-700 bg-dark-800">
+                <table class="w-full quote-table">
+                    <thead>
+                        <tr><th>ファイル名</th><th>サイズ (WxHxD)</th><th class="text-right">単価</th><th class="w-32 text-center border-l border-r border-slate-700 bg-slate-800">数量</th><th class="text-right">小計</th><th class="no-print"></th></tr>
+                    </thead>
+                    <tbody id="quote-list-body"></tbody>
+                    <tfoot class="bg-dark-900 font-bold">
+                        <tr><td colspan="4" class="text-right py-4 text-slate-400">概算合計 (税抜)</td><td class="text-right text-2xl text-gold-400 font-extrabold pr-4" id="footer-grand-total">0 円</td><td class="no-print"></td></tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <div class="flex justify-end gap-4 mt-8">
+                <button id="inquiry-open-btn" onclick="openInquiryModal()" disabled class="bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-dark-900 px-8 py-4 rounded-lg font-bold text-lg disabled:opacity-50 disabled:cursor-not-allowed no-print shadow-[0_0_20px_rgba(245,158,11,0.3)] transition-all">この仕様で看板製作を相談する</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- お問い合わせモーダル (Formrun) -->
+    <div id="inquiry-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm hidden no-print">
+        <div class="bg-dark-800 border border-slate-600 rounded-xl shadow-2xl w-full max-w-2xl mx-4 overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="bg-dark-900 border-b border-gold-500 text-white p-5 flex justify-between items-center">
+                <h3 class="text-lg font-bold text-gold-400 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                    お見積り・製作相談フォーム
+                </h3>
+                <button onclick="closeInquiryModal()" class="text-slate-400 hover:text-white transition">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="inquiry-scroll-container" class="p-6 overflow-y-auto custom-scrollbar" onscroll="checkScroll()">
+                
+                <form id="inquiry-form" class="formrun space-y-6" action="https://form.run/api/v1/r/YOUR_FORM_ID_HERE" method="post" enctype="multipart/form-data">
+                    <div class="bg-dark-900 p-5 rounded-lg border border-slate-700">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+                            <div>
+                                <label class="block text-sm font-bold text-slate-300 mb-2">貴社名 / 屋号 <span class="text-gold-500 text-xs ml-1">(必須)</span></label>
+                                <input type="text" name="会社名" class="w-full" placeholder="株式会社〇〇" data-formrun-required>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-bold text-slate-300 mb-2">ご担当者様名 <span class="text-gold-500 text-xs ml-1">(必須)</span></label>
+                                <input type="text" name="お名前" class="w-full" placeholder="山田 太郎" data-formrun-required>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+                            <div>
+                                <label class="block text-sm font-bold text-slate-300 mb-2">メールアドレス <span class="text-gold-500 text-xs ml-1">(必須)</span></label>
+                                <input type="text" name="メールアドレス" class="w-full" placeholder="example@mail.com" data-formrun-type="email" data-formrun-required>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-bold text-slate-300 mb-2">電話番号 <span class="text-gold-500 text-xs ml-1">(必須)</span></label>
+                                <input type="tel" name="電話番号" class="w-full" placeholder="000-0000-0000" data-formrun-required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-5 bg-dark-900 p-5 rounded-lg border border-slate-700">
+                        <div>
+                            <p class="text-sm font-bold text-gold-400 mb-3 border-l-2 border-gold-500 pl-2">看板の仕様（塗装）</p>
+                            <div class="flex gap-6">
+                                <label class="flex items-center gap-2 cursor-pointer text-slate-300"><input type="radio" name="塗装仕様" value="単色造形のみ（未塗装）" checked class="w-4 h-4 accent-gold-500"> 単色造形のみ（未塗装）</label>
+                                <label class="flex items-center gap-2 cursor-pointer text-slate-300"><input type="radio" name="塗装仕様" value="塗装希望（要相談）" class="w-4 h-4 accent-gold-500"> 塗装希望（別途見積）</label>
+                            </div>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold text-gold-400 mb-3 border-l-2 border-gold-500 pl-2">設置方法</p>
+                            <div class="flex gap-6">
+                                <label class="flex items-center gap-2 cursor-pointer text-slate-300"><input type="radio" name="設置環境" value="屋内" checked class="w-4 h-4 accent-gold-500"> 屋内</label>
+                                <label class="flex items-center gap-2 cursor-pointer text-slate-300"><input type="radio" name="設置環境" value="屋外" class="w-4 h-4 accent-gold-500"> 屋外</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- データ添付セクション -->
+                    <div>
+                        <label class="block text-sm font-bold text-gold-400 mb-2 border-l-2 border-gold-500 pl-2">元画像データ添付 <span class="text-gold-500 text-xs ml-1">(必須)</span></label>
+                        <p class="text-xs text-slate-400 mb-3" id="q-upload-desc">※シミュレーターに入力した元画像を添付してください。</p>
+                        <input type="file" name="添付ファイル" id="q-upload-file" class="text-sm w-full text-slate-300 bg-dark-900 border border-slate-700 p-2 rounded" data-formrun-required>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-gold-400 mb-2 border-l-2 border-gold-500 pl-2">ご要望・お問い合わせ内容 <span class="text-gold-500 text-xs ml-1">(必須)</span></label>
+                        <textarea name="お問い合わせ" rows="4" class="w-full" placeholder="希望する色や質感、設置方法についてご記入ください。" data-formrun-required></textarea>
+                    </div>
+
+                    <input type="hidden" name="概算合計金額" id="hidden-total">
+                    <input type="hidden" name="見積明細内容" id="hidden-details">
+
+                    <div class="_formrun_gotcha">
+                        <style media="screen">._formrun_gotcha {position:absolute!important;height:1px;width:1px;overflow:hidden;}</style>
+                        <label for="_formrun_gotcha">If you are a human, ignore this field</label>
+                        <input type="text" name="_formrun_gotcha" id="_formrun_gotcha" tabindex="-1">
+                    </div>
+
+                    <div class="hidden">
+                        <button type="submit" id="real-submit-btn" data-formrun-error-text="未入力の項目があります" data-formrun-submitting-text="送信中...">送信</button>
+                    </div>
+                </form>
+            </div>
+            <div class="p-5 border-t border-slate-700 bg-dark-900 flex justify-end gap-4 shrink-0 items-center">
+                <span id="scroll-instruction" class="text-xs text-gold-500 font-bold mr-2 hidden animate-pulse">※最後までスクロールしてください</span>
+                <button onclick="closeInquiryModal()" class="px-6 py-2.5 bg-dark-700 text-slate-300 hover:bg-dark-600 rounded-lg text-sm font-bold transition">キャンセル</button>
+                <button id="inquiry-submit-btn" onclick="submitInquiry()" class="hidden px-8 py-2.5 bg-gold-500 text-dark-900 hover:bg-gold-400 rounded-lg text-sm font-bold shadow-lg transition">上記内容で送信する</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Canvas for Image Processing (Hidden) -->
+    <canvas id="processing-canvas" class="hidden"></canvas>
+
+    <script src="https://sdk.form.run/js/v2/formrun.js"></script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ==========================================
+        // CONFIG & COST PARAMS (看板向け調整)
+        // ==========================================
+        const QUOTE_CONFIG = {
+            resinSellingPrice: 18.9, 
+            density: 1.13,          
+            lossFactor: 1.4,        
+            machineHourlyCharge: 1134,
+            hollowThickness: 3.0,   // 中空化の厚み(mm)
+            laborHourlyCharge: 11340, 
+            polishFactor: 0.001     
+        };
+
+        let currentImageObj = null;
+        let currentItem = null;
+
+        // ==========================================
+        // THREE.JS SETUP
+        // ==========================================
+        const container = document.getElementById('viewer-container');
+        const canvas = document.getElementById('three-canvas');
+        const scene = new THREE.Scene(); 
+        
+        // プレミアムな空間演出のための背景と地面
+        scene.background = new THREE.Color(0x1a1a1a);
+        
+        // ライティング (看板が綺麗に見えるように)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+        
+        const dirLight = new THREE.DirectionalLight(0xfff5e6, 1.2);
+        dirLight.position.set(200, 300, 400);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const pointLight = new THREE.PointLight(0xfbbf24, 0.5, 1000);
+        pointLight.position.set(-200, 100, -200);
+        scene.add(pointLight);
+
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 5000);
+        camera.position.set(0, -600, 600); // 平面が見えやすい角度
+        camera.lookAt(0,0,0);
+
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // グリッドを看板デザインに合うようにスタイリッシュに
+        const grid = new THREE.GridHelper(2000, 40, 0xfbbf24, 0x334155);
+        grid.rotation.x = Math.PI / 2; // XY平面にグリッドを置く
+        grid.position.z = -20; // 少し奥に
+        grid.material.opacity = 0.2;
+        grid.material.transparent = true;
+        scene.add(grid);
+
+        let meshGroup = new THREE.Group();
+        scene.add(meshGroup);
+
+        function animate() { 
+            requestAnimationFrame(animate); 
+            controls.update(); 
+            renderer.render(scene, camera); 
+        }
+        animate();
+
+        // ==========================================
+        // 画像処理 ＆ 3D生成ロジック
+        // ==========================================
+        window.regenerate3DModel = async function() {
+            if(!currentImageObj) return;
+            document.getElementById('loading-overlay').style.display='flex';
+            
+            // 少しDelayを入れてUIを更新させる
+            setTimeout(() => {
+                generate3DFromImage(currentImageObj.src, currentImageObj.name);
+            }, 50);
+        }
+
+        async function processImage(file) {
+            document.getElementById('loading-overlay').style.display='flex';
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const imgUrl = event.target.result;
+                currentImageObj = { src: imgUrl, name: file.name };
+                
+                // お問い合わせフォームに自動でファイルをセット
+                try {
+                    const dataTransfer = new DataTransfer();
+                    dataTransfer.items.add(file);
+                    document.getElementById('q-upload-file').files = dataTransfer.files;
+                    document.getElementById('q-upload-desc').innerText = "※アップロードされた画像が自動セットされました。";
+                    document.getElementById('q-upload-desc').className = "text-xs font-bold text-gold-400 mb-3";
+                } catch(e) {}
+                
+                // パラメータパネルを表示
+                document.getElementById('params-panel').classList.remove('hidden');
+                document.getElementById('params-panel').classList.add('flex');
+                document.getElementById('drop-zone').style.display = 'none';
+
+                generate3DFromImage(imgUrl, file.name);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function generate3DFromImage(imgUrl, fileName) {
+            const img = new Image();
+            img.onload = () => {
+                // サイズのパラメータ取得
+                const longSide = parseFloat(document.getElementById('param-length').value) || 500;
+                const baseDepth = parseFloat(document.getElementById('param-base-depth').value) || 5;
+                const extrudeDepth = parseFloat(document.getElementById('param-extrude-depth').value) || 10;
+
+                // 物理サイズの計算
+                let width, height;
+                if(img.width >= img.height) {
+                    width = longSide;
+                    height = longSide * (img.height / img.width);
+                } else {
+                    height = longSide;
+                    width = longSide * (img.width / img.height);
+                }
+
+                // 既存のメッシュをクリア
+                while(meshGroup.children.length > 0) { 
+                    const child = meshGroup.children[0];
+                    if(child.geometry) child.geometry.dispose();
+                    if(child.material) {
+                        if(Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+                        else child.material.dispose();
+                    }
+                    meshGroup.remove(child); 
+                }
+
+                // ---------
+                // ハイトマップ用 Canvas 処理
+                // 暗い色が出っ張るように反転させた白黒マップを作る
+                // ---------
+                const pCanvas = document.getElementById('processing-canvas');
+                const ctx = pCanvas.getContext('2d', { willReadFrequently: true });
+                
+                // 解像度をある程度制限（Three.jsのPlaneGeometryのSegmentsのため）
+                const maxDim = 512;
+                let cW = img.width, cH = img.height;
+                if(cW > maxDim || cH > maxDim) {
+                    if(cW > cH) { cH = Math.round(cH * (maxDim/cW)); cW = maxDim; }
+                    else { cW = Math.round(cW * (maxDim/cH)); cH = maxDim; }
+                }
+                pCanvas.width = cW;
+                pCanvas.height = cH;
+                
+                ctx.fillStyle = "white";
+                ctx.fillRect(0,0,cW,cH);
+                ctx.drawImage(img, 0, 0, cW, cH);
+                
+                const imageData = ctx.getImageData(0, 0, cW, cH);
+                const data = imageData.data;
+                // 明度計算し反転（黒＝凸＝白、白＝背景＝黒 にする）
+                for(let i=0; i<data.length; i+=4) {
+                    // Alphaを考慮
+                    const alpha = data[i+3] / 255;
+                    const r = data[i], g = data[i+1], b=data[i+2];
+                    // 明度 (luminance)
+                    let lum = 0.299*r + 0.587*g + 0.114*b;
+                    
+                    // 背景透過部分は白（凹＝0）とみなす
+                    if(alpha < 0.1) lum = 255; 
+                    else {
+                        // 背景が白でロゴが黒の場合、反転させる
+                        lum = 255 - lum; 
+                    }
+                    // コントラスト強調 (2値化っぽくする)
+                    lum = lum > 100 ? 255 : 0;
+
+                    data[i] = lum; data[i+1] = lum; data[i+2] = lum; data[i+3] = 255;
+                }
+                ctx.putImageData(imageData, 0, 0);
+                
+                const dispUrl = pCanvas.toDataURL();
+                
+                // ---------
+                // 三次元モデル構築
+                // ---------
+                const textureLoader = new THREE.TextureLoader();
+                const colorMap = textureLoader.load(imgUrl);
+                const dispMap = textureLoader.load(dispUrl);
+
+                // 細かさ
+                const segX = Math.round(cW);
+                const segY = Math.round(cH);
+
+                const geometry = new THREE.PlaneGeometry(width, height, segX, segY);
+                const material = new THREE.MeshStandardMaterial({
+                    map: colorMap,
+                    displacementMap: dispMap,
+                    displacementScale: extrudeDepth,
+                    displacementBias: 0, 
+                    color: 0xffffff,
+                    roughness: 0.2, // 光沢感を持たせる
+                    metalness: 0.1,
+                    side: THREE.DoubleSide
+                });
+
+                const mesh = new THREE.Mesh(geometry, material);
+                // 底面が Z=0 になるように調整（PlaneはXY平面に作成されるため）
+                mesh.position.z = extrudeDepth / 2; // base厚みを後で考慮
+                
+                // 土台フレーム（ベース）の作成
+                const baseGeom = new THREE.BoxGeometry(width, height, baseDepth);
+                const baseMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.4, metalness: 0.5 });
+                const baseMesh = new THREE.Mesh(baseGeom, baseMat);
+                baseMesh.position.z = -baseDepth / 2;
+
+                meshGroup.add(mesh);
+                meshGroup.add(baseMesh);
+
+                // カメラ位置調整
+                const maxV = Math.max(width, height);
+                camera.position.set(0, -maxV*0.8, maxV*0.8);
+                controls.target.set(0, 0, 0);
+                controls.update();
+
+                // ---------
+                // 見積もり・体積計算 (中空ロジック)
+                // ---------
+                calculateCost(width, height, baseDepth, extrudeDepth, fileName);
+                
+                document.getElementById('loading-overlay').style.display='none';
+            };
+            img.src = imgUrl;
+        }
+
+        function calculateCost(w, h, baseD, extD, fileName) {
+            // [疑似中空化計算] t=3mm を想定
+            const t = QUOTE_CONFIG.hollowThickness;
+            
+            // 表面積を概算: 表面(W*H), 裏面(W*H), 側面(W*BaseD*2 + H*BaseD*2)
+            // 突起部（ロゴ）の表面積も加味したいが、概算として面積(W*H)の約30%がロゴで高さextDあると仮定。
+            // 厳密なメッシュ解析ではなく簡単な算術式（実質的な樹脂量を近似）
+            
+            const areaFrontBack = w * h * 2;
+            const areaSides = (w * baseD * 2) + (h * baseD * 2);
+            // 突起部によって増える表面積（ロゴのアウトライン分）。ざっくり(w+h)*extD 程度とする
+            const areaExtrudeSides = (w + h) * extD; 
+            
+            const totalSurfaceArea = areaFrontBack + areaSides + areaExtrudeSides; // mm^2
+            
+            // 総体積 = 表面積 * 3mm
+            let approxVolumeMM3 = totalSurfaceArea * t;
+            // 内部インフィル(10%)を考慮
+            const boundingVolume = w * h * (baseD + extD); // mm^3
+            const infillVolume = boundingVolume * 0.1;
+            
+            const finalVolumeMM3 = approxVolumeMM3 + infillVolume;
+            const volCm3 = finalVolumeMM3 / 1000.0;
+            const weightG = volCm3 * QUOTE_CONFIG.density;
+            
+            // コスト計算
+            const materialCost = volCm3 * QUOTE_CONFIG.density * QUOTE_CONFIG.lossFactor * QUOTE_CONFIG.resinSellingPrice;
+            const laborCost = (totalSurfaceArea / 100.0) * QUOTE_CONFIG.polishFactor * QUOTE_CONFIG.laborHourlyCharge;
+            // 看板は印刷時間が長いため、単純に体積に比例したマシンチャージを仮当て
+            const machineCost = (boundingVolume / 1000000) * 10 * QUOTE_CONFIG.machineHourlyCharge; // 1000cm3 = 10L = 10 hours?
+
+            const totalUnitCost = Math.ceil((materialCost + laborCost + machineCost) / 100) * 100;
+
+            currentItem = {
+                fileName: fileName,
+                width: w, height: h, depth: baseD + extD,
+                volumeCm3: volCm3, weighG: weightG,
+                costs: {
+                    material: materialCost,
+                    labor: laborCost,
+                    machine: machineCost,
+                    total: totalUnitCost
+                },
+                quantity: 1
+            };
+
+            updateUI();
+        }
+
+        // ==========================================
+        // UI 更新
+        // ==========================================
+        function updateUI() {
+            if(!currentItem) return;
+            
+            document.getElementById('selected-item-details').classList.remove('hidden');
+            document.getElementById('empty-state-msg').classList.add('hidden');
+
+            const item = currentItem;
+            
+            document.getElementById('detail-size').innerText = `${Math.round(item.width)} x ${Math.round(item.height)} x ${Math.round(item.depth)} mm`;
+            document.getElementById('detail-volume').innerText = `${Math.round(item.volumeCm3).toLocaleString()} cm³`;
+            document.getElementById('detail-weight').innerText = `約 ${Math.round(item.weighG).toLocaleString()} g`;
+            
+            document.getElementById('breakdown-material').innerText = Math.round(item.costs.material).toLocaleString() + " 円";
+            document.getElementById('breakdown-labor').innerText = Math.round(item.costs.labor).toLocaleString() + " 円";
+            document.getElementById('breakdown-machine').innerText = Math.round(item.costs.machine).toLocaleString() + " 円";
+            document.getElementById('breakdown-total').innerText = Math.round(item.costs.total).toLocaleString() + " 円 / 個";
+
+            // テーブル描画
+            const tbody = document.getElementById('quote-list-body'); 
+            tbody.innerHTML = '';
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="font-bold text-sm text-slate-200">${item.fileName}</td>
+                <td class="text-xs text-slate-400 font-mono">${Math.round(item.width)} x ${Math.round(item.height)} x ${Math.round(item.depth)}</td>
+                <td class="text-right font-mono text-sm text-slate-200">${item.costs.total.toLocaleString()}</td>
+                <td class="text-center">
+                    <input type="number" min="1" value="${item.quantity}" 
+                        onchange="window.updateLocalQuantity(this.value)" 
+                        class="w-16 border rounded text-center font-bold bg-dark-900 border-slate-600 text-white">
+                </td>
+                <td class="text-right font-bold font-mono text-gold-400 text-lg">${(item.costs.total * item.quantity).toLocaleString()}</td>
+                <td class="no-print"></td>`;
+            tbody.appendChild(tr);
+
+            const grandTotal = item.costs.total * item.quantity;
+            document.getElementById('header-grand-total').innerHTML = `${grandTotal.toLocaleString()} <span class="text-xl md:text-2xl font-normal text-slate-400">円</span>`;
+            document.getElementById('footer-grand-total').innerText = grandTotal.toLocaleString() + " 円";
+            
+            document.getElementById('inquiry-open-btn').disabled = false;
+        }
+
+        window.updateLocalQuantity = (q) => {
+            if(currentItem) {
+                currentItem.quantity = Math.max(1, parseInt(q)||1);
+                updateUI();
+            }
+        };
+
+        // ==========================================
+        // 送信処理 (formrun連携)
+        // ==========================================
+        window.submitInquiry = function() {
+            if(!currentItem) return;
+            const hT = document.getElementById('hidden-total'); 
+            const hD = document.getElementById('hidden-details');
+            if(hT) hT.value = document.getElementById('footer-grand-total').innerText;
+            if(hD) hD.value = `ファイル名: ${currentItem.fileName}\nサイズ: ${Math.round(currentItem.width)} x ${Math.round(currentItem.height)} x ${Math.round(currentItem.depth)} mm\n数量: ${currentItem.quantity}個`;
+            document.getElementById('real-submit-btn').click();
+        };
+
+        window.openInquiryModal = () => { document.getElementById('inquiry-modal').classList.remove('hidden'); checkScroll(); };
+        window.closeInquiryModal = () => document.getElementById('inquiry-modal').classList.add('hidden');
+        window.checkScroll = () => { 
+            const c = document.getElementById('inquiry-scroll-container'); 
+            if(c && c.scrollTop + c.clientHeight >= c.scrollHeight - 30) { 
+                document.getElementById('inquiry-submit-btn').classList.remove('hidden'); 
+                document.getElementById('scroll-instruction').classList.add('hidden'); 
+            } 
+        };
+
+        // ==========================================
+        // 文字配置アプリ ロジック
+        // ==========================================
+        window.generateTextApp = function() {
+            const text = document.getElementById('text-app-input').value.trim();
+            if(!text) { alert('文字を入力してください'); return; }
+            
+            const font = document.getElementById('text-app-font').value;
+            const style = document.getElementById('text-app-color').value;
+            
+            document.getElementById('loading-overlay').style.display='flex';
+            
+            setTimeout(() => {
+                // Canvasを作成して文字を描画
+                const tCanvas = document.createElement('canvas');
+                const tCtx = tCanvas.getContext('2d');
+                
+                // 長辺のサイズパラメーターに合わせてキャンバスサイズを横長に
+                tCanvas.width = 1000;
+                tCanvas.height = 400;
+                
+                // 前の実装では白地に黒が突起（コントラスト解析）としていたため、
+                // 今回もベースと文字色をスタイルに合わせて設定
+                const bgColor = style === 'black' ? 'white' : 'black';
+                const textColor = style === 'black' ? 'black' : 'white';
+                
+                tCtx.fillStyle = bgColor;
+                tCtx.fillRect(0, 0, tCanvas.width, tCanvas.height);
+                
+                tCtx.fillStyle = textColor;
+                tCtx.textAlign = 'center';
+                tCtx.textBaseline = 'middle';
+                
+                // テキストサイズを文字数に合わせて調整
+                let fontSize = 200;
+                if(text.length > 4) {
+                    fontSize = Math.max(80, (1000 / text.length) * 1.1);
+                }
+                
+                tCtx.font = `bold ${fontSize}px ${font}`;
+                // 縦横中央に描画
+                tCtx.fillText(text, tCanvas.width / 2, tCanvas.height / 2);
+                
+                const dataUrl = tCanvas.toDataURL('image/png');
+                currentImageObj = { src: dataUrl, name: `テキスト看板: ${text}` };
+                
+                // データURLからFileオブジェクトを作成し、問い合わせフォームに自動セット
+                try {
+                    const arr = dataUrl.split(',');
+                    const mime = arr[0].match(/:(.*?);/)[1];
+                    const bstr = atob(arr[1]);
+                    let n = bstr.length;
+                    const u8arr = new Uint8Array(n);
+                    while(n--) { u8arr[n] = bstr.charCodeAt(n); }
+                    const file = new File([u8arr], "generated_text.png", {type: mime});
+                    const dataTransfer = new DataTransfer();
+                    dataTransfer.items.add(file);
+                    document.getElementById('q-upload-file').files = dataTransfer.files;
+                    document.getElementById('q-upload-desc').innerText = "※作成された文字画像データが自動セットされました。";
+                    document.getElementById('q-upload-desc').className = "text-xs font-bold text-gold-400 mb-3";
+                } catch(e) {}
+                
+                document.getElementById('params-panel').classList.remove('hidden');
+                document.getElementById('params-panel').classList.add('flex');
+                document.getElementById('drop-zone').style.display = 'none';
+
+                generate3DFromImage(dataUrl, `テキスト看板: ${text}`);
+            }, 50);
+        };
+
+        // ==========================================
+        // イベントリスナー
+        // ==========================================
+        function handleFiles(fileList) {
+            const files = Array.from(fileList).filter(f => f.type.startsWith('image/')); 
+            if(!files.length) return;
+            processImage(files[0]); // 一旦1ファイルのみ対応
+        }
+        document.getElementById('file-input').addEventListener('change', (e) => handleFiles(e.target.files));
+        document.getElementById('drop-zone').addEventListener("drop", (e) => { e.preventDefault(); handleFiles(e.dataTransfer.files); });
+        document.getElementById('drop-zone').addEventListener("dragover", (e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); });
+        document.getElementById('drop-zone').addEventListener("dragleave", (e) => { e.currentTarget.classList.remove('dragover'); });
+        document.getElementById('drop-zone').addEventListener("click", () => document.getElementById('drop-input').click());
+        document.getElementById('drop-input').addEventListener('change', (e) => handleFiles(e.target.files));
+
+    </script>
+</body>
+</html>
